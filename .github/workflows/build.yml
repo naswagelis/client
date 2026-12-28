@@ -1,0 +1,58 @@
+name: Build Zclient APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unpack ZIP
+        run: |
+          rm -rf src
+          mkdir -p src
+          unzip -o Zclient-1.26-offline.zip -d src
+
+      - name: Fix Kotlin errors
+        run: |
+          sed -i 's|^import com.retrivedmods.wclient.game.Module$|import com.retrivedmods.wclient.game.InterceptablePacket\nimport com.retrivedmods.wclient.game.Module|' src/app/src/main/java/com/retrivedmods/wclient/game/module/misc/ChatBindModules.kt
+          sed -i 's|^    override fun onDisabled() = Unit$|    override fun onDisabled() = Unit\n\n    override fun beforePacketBound(interceptablePacket: InterceptablePacket) = Unit|' src/app/src/main/java/com/retrivedmods/wclient/game/module/misc/ChatBindModules.kt
+          sed -i 's|level\.playerMap\[e\.uuid\]?\.name?\.takeIf|level.playerMap[e.uuid]?.name?.toString()?.takeIf|' src/app/src/main/java/com/retrivedmods/wclient/game/module/visual/PvpVisuals.kt
+          sed -i 's|^package com\.retrivedmods\.wclient\.overlay\.gui\.classic$|package com.retrivedmods.wclient.overlay.gui.classic\n\nimport com.retrivedmods.wclient.util.hint|' src/app/src/main/java/com/retrivedmods/wclient/overlay/gui/classic/OverlayClickGUI.kt
+
+      - name: Set up JDK 8
+        id: jdk8
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+
+      - name: Set up JDK 17
+        id: jdk17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Debug APK
+        working-directory: src
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon \
+            -Porg.gradle.java.installations.paths="${{ steps.jdk8.outputs.path }},${{ steps.jdk17.outputs.path }}"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Zclient-debug-apk
+          path: src/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
